@@ -14,13 +14,12 @@ WORD    := $63;..70         ; Curr word: Max 14 chars   (FAC1:FACSGN:SGNFLAG)
                             ;       [CNT|12-CHARS|SPC]  (FAC2:ARGSGN:ARIFLAG)
 FREE_74 := $74;75           ;                           (BASIC AUTINC)
 WEND    := $80              ; Word END character        (BASIC POINT)
-WLEN    := $82              ; Interpreted word length   (BASIC OLDSTK)
+TOIN    := $82              ; Input buffer (TIB) offet  (BASIC OLDSTK)
 W       := $FA;FB           ; Forth Working [W] register
 IP      := $FC;FD           ; Forth Interpreter Pointer [IP]
 XSAVE   := $FE              ; Temporary for X register
 
-EMITBUF := BUF              ; EMIT/print buffer         (BASIC/moN input BUF)
-TIBX    := $0B00            ; Initial Terminal Input Buffer
+TIB     := BUF              ; Initial Terminal Input Buffer
 PSTACK  := APPAREA          ; Parameter stack page
 
 
@@ -29,6 +28,8 @@ WORDOFF = 2                 ; Offset to WORD in dictionary entry
 WLENMSK = $7F               ; Word length bit mask (strips precedence bit)
 WPRCBIT = $80               ; Word precedence bit to indicate IMMEDIATE word
 
+FIX_BUF = $0B00             ; FIXME: placeholder for temporarily broken words
+                            ; as we move from EMITBUF to TIB[>IN]
 
 ;-----------------------------------------------------------------------------
 ; Assembler variables

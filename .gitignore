@@ -4,3 +4,6 @@ src/*.lst
 .*.swp
 1
 NOTES.txt
+
+# Debug/regression
+tools/__pycache__/

@@ -45,7 +45,7 @@ JGETIN      := $FFE4    ; Retrieves a character from current input device
 ;-----------------------------------------------------------------------------
 ; Screen display codes
 C_RETURN    = 13        ; Carriage return
-C_SPACE     = 32        ; Carriage return
+C_SPACE     = 32        ; Space character
 C_HLINE     = 64        ; Middle horizontal line
 C_VLINE     = 66        ; Middle vertical line
 

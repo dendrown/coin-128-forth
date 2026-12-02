@@ -53,8 +53,6 @@ main:
     cprintln welcome
     jsr CROUT
     cprintln silliness1
-    lda #$00
-    sta EMITBUF             ; Initialize EMIT buffer [emptied in (OUT)]
     tsx                     ; Fix the RSTACK TOP to keep everything so far
     stx RRESET              ; Store the RSTACK-RESET cap for (RESET)
 ;-----------------------------------------------------------------------------
@@ -304,12 +302,11 @@ ascii_word:
 
 FORTH_WORD "emit"           ; -------------------------------------------L337-
 emit:                       ; EMIT (c -- )
-    ldy EMITBUF             ; Count is offset for new char in EMIT buffer
-    lda PSTACK,X            ; Lo byte for ASCII char
-    sta EMITBUF+1,Y
-    iny
-    sty EMITBUF
-    jmp pop
+    lda PSTACK,X            ; Lo byte to A (ignore Hi byte for a char)
+    inx                     ; Pop from stack
+    inx
+    jsr JBSOUT              ; Print the character
+    jmp next
 
 FORTH_WORD "cmove"          ; -------------------------------------------L365-
 cmove:                      ; CMOVE (a1 a2 u -- )
@@ -536,7 +533,7 @@ bl:                         ; BL ( -- ' ')
 FORTH_WORD "tib"            ; ------------------------------------------L1010-
 tib:                        ; tib ( -- a)
     jmp constant
-    .word TIBX
+    .word TIB
 
 FORTH_WORD "dp"             ; ------------------------------------------L1042-
 dp:                         ; DP ( -- a)
@@ -606,7 +603,7 @@ right_bracket:              ; ] ( -- )
 FORTH_WORD ".\""            ; ------------------------------------------L1701-
 dot_q:                      ; ." x1 x2 ... " ( -- )
     stx XSAVE               ; Save PSTACK pointer
-    ldx EMITBUF             ; X <- offset in EMIT output buffer
+    ldx FIX_BUF             ; X <- offset in EMIT output buffer
 dot_q_loop:
     exec_word word          ; Get next word from input stream
     ldy WORD                ; Check for end quote (length)
@@ -617,45 +614,60 @@ dot_q_loop:
     bne dot_q_out
     jmp dot_q_done
 dot_q_out:
-    sta EMITBUF,X           ; Emit current char in current word
+    sta FIX_BUF,X           ; Emit current char in current word
     inx
     iny                     ; Y <- next char in current word
     cmp WORD
     bne dot_q_out           ; Continue with next char in current word
     lda #' '                ; Space to separate next word
-    sta EMITBUF,X
+    sta FIX_BUF,X
     inx                     ; NOTE: final word will also have an ending space
     jmp dot_q_loop          ; Finished all chars; go to next word
 dot_q_done:
-    stx EMITBUF             ; Record new EMIT output buffer length
+    stx FIX_BUF             ; Record new EMIT output buffer length
     ldx XSAVE               ; Restore PSTACK pointer
+    jmp next
+
+
+FORTH_WORD "query"          ; ------------------------------------------L1788-
+query:                      ; QUERY ( -- )
+    jsr INLIN               ; Transer full line into the input buffer (BUF)
+    lda #$00
+    sta TOIN                ; Reset TIB offset
     jmp next
 
 
 FORTH_WORD "word"           ; ------------------------------------------L1902-
 word:                       ; WORD (c -- a)
+    lda #$00                ; Initialize word length
+    sta WORD
     lda PSTACK,X            ; Store word separator
     sta WEND                ; Save space|other
-    ldy #$00
+    stx XSAVE
+    ldx #$00                ; X holds word length
+    ldy TOIN                ; Start at current offset into TIB (BUF)
 word_start:
-    jsr JBASIN              ; Skip any preliminary delimiters
+    lda TIB,Y               ; Skip preliminary delimiters until FIRST char
     cmp WEND
+    beq word_char
+    iny
     beq word_start
 word_char:
-    cmp #C_RETURN           ; Got a char, is it the end of the line?
-    beq word_line_done
-    sta WORD+1,Y            ; Store the char, skipping the count byte
-    cmp WEND                ; Was the char our delimiter?
+    sta WORD+1,X            ; Store the char, skipping the count byte
+    cmp WEND                ; Got a char, was it our delimiter?
     beq word_done
-    iny
-    cpy #MAXWORD+1          ; Past single-word buffer? (allowing separator)
+    cmp #$00                ; Was the char the end of the line (NUL)?
+    beq word_done
+    inx                     ; Include this char in word length
+    iny                     ; Advance to next character in input buffer
+    cpx #MAXWORD+1          ; Past single-word buffer? (allowing separator)
     bcs word_error
-    jsr JBASIN              ; Get next char from current input file
+    lda TIB,Y               ; Get NEXT char from current input file
     jmp word_char
-word_line_done:
-    sta WEND                ; Replace space|other with RETURN
 word_done:
-    sty WORD                ; Count byte at beginning of word buffer
+    stx WORD                ; First byte of word buffer is word's char count
+    sty TOIN                ; Set TIB offset for the next word on this line
+    ldx XSAVE
     lda #<(WORD)            ; Replace separator with WORD pointer on PSTACK
     sta PSTACK,X
     lda #>(WORD)            ; Hi byte replaced in current PSTACK frame
@@ -785,6 +797,7 @@ quit:                       ; QUIT ( -- )
                             ; TODO: 0 BLK !
     jmp enter
     .word p_reset_p
+    .word query
     .word interpret
     .word quit              ; Loop back to QUIT as we just (RESET) the RSTACK!
 
@@ -794,8 +807,6 @@ p_reset_p:                  ; (RESET) ( -- )
     ldx RRESET              ; S: Reset RSTACK, but save what came before coin
     txs
     ldx XSAVE
-    lda #$00
-    sta EMITBUF             ; Reset EMIT buffer
     jmp next
 
 .byte "pad"
@@ -833,16 +844,16 @@ break:                      ; Debug word to go to C128 monitor
 w9999:
 FORTH_WORD "(out)"          ; ------------------------------------------------
 p_out_p:                    ; (OUT) ( -- )
-    lda WEND                ; Get the last space|CR
-    cmp #C_RETURN           ; Done with word on this line?
+    lda WEND                ; Check for a null word
+    cmp #$00                ; Done with word on this line?
     beq p_out_p_line        ; Process line
     jmp next                ; No, keep processing more words
 p_out_p_line:
     inc PNTR                ; Make space
     inc PNTR
-    lda EMITBUF             ; Check count byte for empty buffer
+    lda FIX_BUF             ; Check count byte for empty buffer
     beq p_out_p_ok
-    cprint EMITBUF
+    cprint FIX_BUF
 p_out_p_ok:
     inc PNTR                ; Make space
     cprintln line_ok
