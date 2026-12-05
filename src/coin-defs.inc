@@ -95,12 +95,26 @@ curr_forth_word .set 0      ; Holds the link to the current FORTH_WORD
 
 
 .macro inc_wptr addr        ; Increment word address pointer
-    adc_w #$02,addr
+.local done
+    clc                     ; addr <- next word
+    lda addr                ; Increment lo byte
+    adc #$02
+    sta addr
+    bcc done                ; Only increment HI byte when needed
+    inc addr+1
+done:                       ; A holds LO byte of new pointer address
 .endmacro
 
 
 .macro dec_wptr addr        ; Decrement word address pointer
-    sbc_w #$02,addr
+.local done
+    sec
+    lda addr
+    sbc #$02
+    sta addr
+    bcs done
+    dec addr+1
+done:                       ; A holds LO byte of new pointer address
 .endmacro
 
 

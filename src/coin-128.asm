@@ -93,7 +93,6 @@ put:
 ; ENTER is common across all colon definitions:
 ;   push IP
 ;   IP := W + sizeof(`JMP enter`)
-;   W  := (IP)
 ;   continue @ (W)
 enter:                      ; Common entry for all colon defs
     lda IP
@@ -107,13 +106,7 @@ enter:                      ; Common entry for all colon defs
     lda W+1
     adc #$00
     sta IP+1
-    ldy #$00                ; Set W <- (IP)
-    lda (IP),Y
-    sta W
-    iny
-    lda (IP),Y
-    sta W+1
-    jmp (W)                 ; Execute DTC
+    jmp next                ; Execute DTC
 ;
 ; EXIT represents the semicolon for all word definitions:
 ;   pop IP
@@ -124,17 +117,19 @@ exit:                       ; Terminate forth word thread
     sta IP                  ; Remove from RSTACK BACKWARDS [__:LO]
 ;
 ; NEXT is the address interpreter that moves from machine-level word to word:
-;   IP++
 ;   W := (IP)
+;   IP++
 ;   continue @ (W)
+; Note: IP is INVARIANT: IP always points at the NEXT thread cell to execute.
+;       Inline args (LIT, BRANCH, ...) are therefore found at (IP).
 next:
-    inc_wptr IP             ; Set IP <- next word
     ldy #$00                ; Set W <- (IP)
     lda (IP),Y
     sta W
     iny
     lda (IP),Y
     sta W+1
+    inc_wptr IP             ; Set IP <- next word
     jmp (W)                 ; Execute DTC
 ;-----------------------------------------------------------------------------
 .rodata
@@ -186,12 +181,14 @@ dot_s_done:
 
 FORTH_WORD "lit"            ; --------------------------------------------L22-
 lit:                        ; LIT ( -- n)
-    inc_wptr IP             ; Advance IP to the literal
-    ldy #$00
+    ldy #$00                ; IP is pointing at the literal, grab it
     lda (IP),Y              ; Lo byte
     pha
     iny
     lda (IP),Y              ; Hi byte
+    pha                     ; Temporarily push HI byte to free A
+    inc_wptr IP             ; Advance IP past the literal
+    pla                     ; Pull HI byte back to A where we need it for PUSH
     jmp push
 
 FORTH_WORD "execute"        ; --------------------------------------------L75-
@@ -203,6 +200,31 @@ execute:                    ; EXECUTE (a -- )
     inx                     ; Pop PSTACK
     inx
     jmp (W)                 ; Call word pulled from PSTACK directly
+
+FORTH_WORD "branch"         ; --------------------------------------------L89-
+branch:                     ; BRANCH ( -- )
+    ldy #$00
+    lda (IP),Y              ; Push *IP[LO]
+    pha
+    iny
+    lda (IP),Y              ; IP[HI] := *IP[HI]
+    sta IP+1
+    pla                     ; Pull IP[LO]
+    sta IP
+    jmp next
+
+FORTH_WORD "0branch"        ; -------------------------------------------L107-
+z_branch:                   ; 0BRANCH ( n -- )
+    lda PSTACK,X            ; No branch when TOS[LO] is non-zero
+    bne z_branch_skip
+    lda PSTACK+1,X          ; No branch when TOS[HI] is non-zero
+    bne z_branch_skip
+    inx                     ; DROP zero sentinel from PSTACK
+    inx
+    jmp branch
+z_branch_skip:
+    inc_wptr IP             ; Step IP past the inline target
+    jmp pop
 
 FORTH_WORD "(state-exec)"   ; ------------------------------------------------
 p_state_exec_p:             ; (STATE-EXEC) ( a -- )     \ 'word
@@ -787,12 +809,14 @@ create_link:
 FORTH_WORD "interpret"      ; ------------------------------------------L2269-
 interpret:                  ; INTERPRET ( -- )
     jmp enter
+interpret_loop:
     .word bl
     .word word
     .word p_find_p
     .word p_state_exec_p
     .word p_out_p
-    .word exit
+    .word branch
+    .word interpret_loop
 
 FORTH_WORD "quit"           ; ------------------------------------------L2381-
 quit:                       ; QUIT ( -- )
