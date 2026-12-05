@@ -631,7 +631,9 @@ dot_q_done:
 
 FORTH_WORD "query"          ; ------------------------------------------L1788-
 query:                      ; QUERY ( -- )
+    stx XSAVE               ; INLIN uses X as its buffer index
     jsr INLIN               ; Transer full line into the input buffer (BUF)
+    ldx XSAVE
     lda #$00
     sta TOIN                ; Reset TIB offset
     jmp next
@@ -649,9 +651,9 @@ word:                       ; WORD (c -- a)
 word_start:
     lda TIB,Y               ; Skip preliminary delimiters until FIRST char
     cmp WEND
-    beq word_char
+    bne word_char
     iny
-    beq word_start
+    jmp word_start
 word_char:
     sta WORD+1,X            ; Store the char, skipping the count byte
     cmp WEND                ; Got a char, was it our delimiter?
@@ -844,8 +846,8 @@ break:                      ; Debug word to go to C128 monitor
 w9999:
 FORTH_WORD "(out)"          ; ------------------------------------------------
 p_out_p:                    ; (OUT) ( -- )
-    lda WEND                ; Check for a null word
-    cmp #$00                ; Done with word on this line?
+    ldy TOIN                ; WORD left input ptr on the char after this word
+    lda TIB,Y               ; NUL indicates we're done with word on this line
     beq p_out_p_line        ; Process line
     jmp next                ; No, keep processing more words
 p_out_p_line:
