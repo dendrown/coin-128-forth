@@ -13,11 +13,18 @@ examples:
 """
 import argparse, re, socket, subprocess, sys, time
 
-PORT = 6510
+def _free_port():
+    """Private monitor port, so we never attach to the user's own VICE."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 HOST = "127.0.0.1"
+PORT = _free_port()
 X128 = ["x128", "-default", "-warp", "+sound", "-hidevdcwindow",
         "-windowxpos", "0", "-windowypos", "0",       # keep out of the way
-        "-remotemonitor"]
+        "-remotemonitor", "-remotemonitoraddress", f"ip4://{HOST}:{PORT}"]
 
 
 def mon(cmds, wait=0.5, timeout=5):
