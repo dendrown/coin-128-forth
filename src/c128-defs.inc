@@ -49,6 +49,11 @@ C_SPACE     = 32        ; Space character
 C_HLINE     = 64        ; Middle horizontal line
 C_VLINE     = 66        ; Middle vertical line
 
+C_CRSR_U    = 17        ; Cursor up
+C_CRSR_R    = 29        ; Cursor right
+C_CRSR_D    = 145       ; Cursor down
+C_CRSR_L    = 157       ; Cursor left
+
 C_SW_CNR    = 109       ; Middle corner: bottom-left
 C_NE_CNR    = 110       ; Middle corner: top-right
 C_NW_CNR    = 112       ; Middle corner: top-left

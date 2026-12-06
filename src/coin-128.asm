@@ -168,9 +168,9 @@ FORTH_WORD "(ok)"           ; ------------------------------------------------
 p_ok_p:                     ; (OK) ( -- )
     lda STATE               ; Don't print OK in compile mode
     bne p_ok_p_done
-    inc PNTR                ; Make space
-    cprintln line_ok
+    cprint line_ok
 p_ok_p_done:
+    jsr CROUT
     jmp next
 
 FORTH_WORD ".s"             ; ------------------------------------------------
@@ -669,11 +669,22 @@ dot_q_done:
 
 FORTH_WORD "query"          ; ------------------------------------------L1788-
 query:                      ; QUERY ( -- )
-    stx XSAVE               ; INLIN uses X as its buffer index
-    jsr INLIN               ; Transer full line into the input buffer (BUF)
-    ldx XSAVE
+    ldy #$00
+query_loop:
+    jsr JBASIN              ; Kernal: next char of the edited screen line
+    cmp #C_RETURN           ; End of line?
+    beq query_done
+    sta TIB,Y
+    iny
+    cpy #MAXLINE            ; TODO: we probably want an error, not truncation
+    bcc query_loop
+query_done:
     lda #$00
+    sta TIB,Y               ; NUL-terminate line entry
     sta TOIN                ; Reset TIB offset
+    lda #C_CRSR_R           ; Make space before processing word(s)
+    jsr JBSOUT              ; ..as JBASIN will leave cursor on last character
+    jsr JBSOUT
     jmp next
 
 

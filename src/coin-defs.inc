@@ -23,6 +23,7 @@ TIB     := BUF              ; Initial Terminal Input Buffer
 PSTACK  := APPAREA          ; Parameter stack page
 
 
+MAXLINE = 160               ; Maximum logical line length for screen edit
 MAXWORD = 12                ; Maximum WORD length (before separator) : TODO: 32
 WORDOFF = 2                 ; Offset to WORD in dictionary entry
 WLENMSK = $7F               ; Word length bit mask (strips precedence bit)
