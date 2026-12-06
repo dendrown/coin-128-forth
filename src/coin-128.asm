@@ -138,7 +138,7 @@ welcome:    cstring .concat(APP_TITLE, " v", APP_VERSION)
 line_ok:    cstring " ok"
 error:      cstring "error!"
 silliness1: cstring "forth? maybe zeroth..."
-silliness2: cstring "we don't do anything yet!"
+silliness2: cstring "we don't do much yet!"
 
 
 
@@ -147,9 +147,11 @@ silliness2: cstring "we don't do anything yet!"
 ; Word tags "L9999" refer to fig6502.
 ; @ref https://github.com/jefftranter/6502/blob/master/asm/fig-forth/fig6502.asm
 orig:
-w0000:
-    .byte $00               ; VOCABULARY: start token (end of reverse search)
-    .word $0000             ; Null link ends word search
+w0000:                      ; VOCABULARY START (end of reverse search)
+;NUL_WORD ""                ; ------------------------------------------------
+    .byte WPRCBIT|1, $00    ; <NUL> ( -- )      \ EOL: count=1, word=""
+    .word $0000             ; Null link ends (FIND) search
+    jmp exit
 
 FORTH_WORD "bye"            ; ------------------------------------------------
 bye:                        ; ( -- )
@@ -161,6 +163,22 @@ bye:                        ; ( -- )
 FORTH_WORD "ok"             ; ------------------------------------------------
 ok:                         ; OK ( -- )
     jmp next                ; No-op to facilitate reentering a previous line
+
+FORTH_WORD "(ok)"           ; ------------------------------------------------
+p_ok_p:                     ; (OK) ( -- )
+    jmp enter
+    .word state
+    .word c_fetch
+    .word z_branch
+    .word p_ok_p_out
+    .word exit
+p_ok_p_out:
+    .word p_ok_p_print
+    .word exit
+p_ok_p_print:
+    inc PNTR                ; Make space
+    cprintln line_ok
+    jmp next
 
 FORTH_WORD ".s"             ; ------------------------------------------------
 dot_s:                      ; .S (_ -- _)
@@ -509,10 +527,10 @@ colon_patch:                ; ( -- ) patch create'd CFA for colon definition
 FORTH_WORD_IMM ";"          ; -------------------------------------------L853-
 semicolon:                  ; ; ( -- )
     jmp enter
-    .word sem_exit          ; compile exit into current thread
+    .word semi_exit         ; compile exit into current thread
     .word left_bracket      ; return to interpret mode
     .word exit              ; exit semicolon's own thread
-sem_exit:                   ; ( -- ) compile address of exit into thread
+semi_exit:                  ; ( -- ) compile address of exit into thread
     ldy #$00
     store_iy_w exit,DP
     inc_wptr DP
@@ -561,6 +579,11 @@ FORTH_WORD "dp"             ; ------------------------------------------L1042-
 dp:                         ; DP ( -- a)
     jmp constant
     .word DP
+
+FORTH_WORD "state"          ; ------------------------------------------L1114-
+state:                      ; state ( -- a)
+    jmp constant
+    .word STATE
 
 FORTH_WORD "1+"             ; ------------------------------------------L1170-
 one_plus:                   ; 1+ (n -- n+1)
@@ -672,6 +695,7 @@ word:                       ; WORD (c -- a)
     ldy TOIN                ; Start at current offset into TIB (BUF)
 word_start:
     lda TIB,Y               ; Skip preliminary delimiters until FIRST char
+    beq word_eol            ; First char is NUL? End of current line
     cmp WEND
     bne word_char
     iny
@@ -688,6 +712,9 @@ word_char:
     bcs word_error
     lda TIB,Y               ; Get NEXT char from current input file
     jmp word_char
+word_eol:
+    inx                     ; NUL word: length = 1
+    sta WORD+1              ;           chars  = ""
 word_done:
     stx WORD                ; First byte of word buffer is word's char count
     sty TOIN                ; Set TIB offset for the next word on this line
@@ -814,7 +841,6 @@ interpret_loop:
     .word word
     .word p_find_p
     .word p_state_exec_p
-    .word p_out_p
     .word branch
     .word interpret_loop
 
@@ -825,6 +851,7 @@ quit:                       ; QUIT ( -- )
     .word p_reset_p
     .word query
     .word interpret
+    .word p_ok_p
     .word quit              ; Loop back to QUIT as we just (RESET) the RSTACK!
 
 FORTH_WORD "(reset)"        ; ------------------------------------------------
@@ -863,27 +890,10 @@ noop:                       ; Debug word that does nothing
     jmp enter
     .word exit
 
-    FORTH_WORD "break"      ; ------------------------------------------------
+w9999:
+FORTH_WORD "break"          ; ------------------------------------------------
 break:                      ; Debug word to go to C128 monitor
     brk
-
-w9999:
-FORTH_WORD "(out)"          ; ------------------------------------------------
-p_out_p:                    ; (OUT) ( -- )
-    ldy TOIN                ; WORD left input ptr on the char after this word
-    lda TIB,Y               ; NUL indicates we're done with word on this line
-    beq p_out_p_line        ; Process line
-    jmp next                ; No, keep processing more words
-p_out_p_line:
-    inc PNTR                ; Make space
-    inc PNTR
-    lda FIX_BUF             ; Check count byte for empty buffer
-    beq p_out_p_ok
-    cprint FIX_BUF
-p_out_p_ok:
-    inc PNTR                ; Make space
-    cprintln line_ok
-    jmp exit                ; NOTE: this is essentially the exit for EXECUTE
 
 voc_end:
 FORTH_WORD ""               ; Next word to be defined (by user)
