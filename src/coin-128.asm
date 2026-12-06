@@ -166,18 +166,11 @@ ok:                         ; OK ( -- )
 
 FORTH_WORD "(ok)"           ; ------------------------------------------------
 p_ok_p:                     ; (OK) ( -- )
-    jmp enter
-    .word state
-    .word c_fetch
-    .word z_branch
-    .word p_ok_p_out
-    .word exit
-p_ok_p_out:
-    .word p_ok_p_print
-    .word exit
-p_ok_p_print:
+    lda STATE               ; Don't print OK in compile mode
+    bne p_ok_p_done
     inc PNTR                ; Make space
     cprintln line_ok
+p_ok_p_done:
     jmp next
 
 FORTH_WORD ".s"             ; ------------------------------------------------
