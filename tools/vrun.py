@@ -69,13 +69,21 @@ def scr2asc(b):
 
 
 def screen_bytes():
-    raw = mon(["m 0400 07e7"], wait=1.0)
-    data = []
+    start, end = 0x0400, 0x07e8
+    raw = mon([f"m {start:04x} {end - 1:04x}"], wait=1.0)
+    mem = {}
     for line in raw.splitlines():
-        m = re.search(r">C:([0-9a-f]{4})\s+((?:[0-9a-f]{2}\s+)+)", line)
-        if m:
-            data += [int(x, 16) for x in m.group(2).split()]
-    return data[:1000]
+        m = re.search(r">C:([0-9a-f]{4})\s+(.*)", line)
+        if not m:
+            continue
+        addr = int(m.group(1), 16)
+        # The monitor appends a text rendering of the row after the hex
+        # bytes; it can look like hex too ("12 0c"), so take exactly as
+        # many bytes as this row holds and ignore the rest.
+        n = min(16, end - addr)
+        for i, tok in enumerate(m.group(2).split()[:n]):
+            mem[addr + i] = int(tok, 16)
+    return [mem.get(a, 0x20) for a in range(start, end)]
 
 
 def screen():
