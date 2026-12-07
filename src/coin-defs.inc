@@ -14,16 +14,16 @@ WORD    := $63;..70         ; Curr word: Max 14 chars   (FAC1:FACSGN:SGNFLAG)
                             ;       [CNT|12-CHARS|SPC]  (FAC2:ARGSGN:ARIFLAG)
 FREE_74 := $74;75           ;                           (BASIC AUTINC)
 WEND    := $80              ; Word END character        (BASIC POINT)
-WLEN    := $82              ; Interpreted word length   (BASIC OLDSTK)
+TOIN    := $82              ; Input buffer (TIB) offet  (BASIC OLDSTK)
 W       := $FA;FB           ; Forth Working [W] register
 IP      := $FC;FD           ; Forth Interpreter Pointer [IP]
 XSAVE   := $FE              ; Temporary for X register
 
-EMITBUF := BUF              ; EMIT/print buffer         (BASIC/moN input BUF)
-TIBX    := $0B00            ; Initial Terminal Input Buffer
+TIB     := BUF              ; Initial Terminal Input Buffer
 PSTACK  := APPAREA          ; Parameter stack page
 
 
+MAXLINE = 160               ; Maximum logical line length for screen edit
 MAXWORD = 12                ; Maximum WORD length (before separator) : TODO: 32
 WORDOFF = 2                 ; Offset to WORD in dictionary entry
 WLENMSK = $7F               ; Word length bit mask (strips precedence bit)
@@ -94,12 +94,26 @@ curr_forth_word .set 0      ; Holds the link to the current FORTH_WORD
 
 
 .macro inc_wptr addr        ; Increment word address pointer
-    adc_w #$02,addr
+.local done
+    clc                     ; addr <- next word
+    lda addr                ; Increment lo byte
+    adc #$02
+    sta addr
+    bcc done                ; Only increment HI byte when needed
+    inc addr+1
+done:                       ; A holds LO byte of new pointer address
 .endmacro
 
 
 .macro dec_wptr addr        ; Decrement word address pointer
-    sbc_w #$02,addr
+.local done
+    sec
+    lda addr
+    sbc #$02
+    sta addr
+    bcs done
+    dec addr+1
+done:                       ; A holds LO byte of new pointer address
 .endmacro
 
 

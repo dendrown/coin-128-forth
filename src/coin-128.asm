@@ -53,8 +53,6 @@ main:
     cprintln welcome
     jsr CROUT
     cprintln silliness1
-    lda #$00
-    sta EMITBUF             ; Initialize EMIT buffer [emptied in (OUT)]
     tsx                     ; Fix the RSTACK TOP to keep everything so far
     stx RRESET              ; Store the RSTACK-RESET cap for (RESET)
 ;-----------------------------------------------------------------------------
@@ -95,7 +93,6 @@ put:
 ; ENTER is common across all colon definitions:
 ;   push IP
 ;   IP := W + sizeof(`JMP enter`)
-;   W  := (IP)
 ;   continue @ (W)
 enter:                      ; Common entry for all colon defs
     lda IP
@@ -109,13 +106,7 @@ enter:                      ; Common entry for all colon defs
     lda W+1
     adc #$00
     sta IP+1
-    ldy #$00                ; Set W <- (IP)
-    lda (IP),Y
-    sta W
-    iny
-    lda (IP),Y
-    sta W+1
-    jmp (W)                 ; Execute DTC
+    jmp next                ; Execute DTC
 ;
 ; EXIT represents the semicolon for all word definitions:
 ;   pop IP
@@ -126,17 +117,19 @@ exit:                       ; Terminate forth word thread
     sta IP                  ; Remove from RSTACK BACKWARDS [__:LO]
 ;
 ; NEXT is the address interpreter that moves from machine-level word to word:
-;   IP++
 ;   W := (IP)
+;   IP++
 ;   continue @ (W)
+; Note: IP is INVARIANT: IP always points at the NEXT thread cell to execute.
+;       Inline args (LIT, BRANCH, ...) are therefore found at (IP).
 next:
-    inc_wptr IP             ; Set IP <- next word
     ldy #$00                ; Set W <- (IP)
     lda (IP),Y
     sta W
     iny
     lda (IP),Y
     sta W+1
+    inc_wptr IP             ; Set IP <- next word
     jmp (W)                 ; Execute DTC
 ;-----------------------------------------------------------------------------
 .rodata
@@ -145,7 +138,7 @@ welcome:    cstring .concat(APP_TITLE, " v", APP_VERSION)
 line_ok:    cstring " ok"
 error:      cstring "error!"
 silliness1: cstring "forth? maybe zeroth..."
-silliness2: cstring "we don't do anything yet!"
+silliness2: cstring "we don't do much yet!"
 
 
 
@@ -154,9 +147,11 @@ silliness2: cstring "we don't do anything yet!"
 ; Word tags "L9999" refer to fig6502.
 ; @ref https://github.com/jefftranter/6502/blob/master/asm/fig-forth/fig6502.asm
 orig:
-w0000:
-    .byte $00               ; VOCABULARY: start token (end of reverse search)
-    .word $0000             ; Null link ends word search
+w0000:                      ; VOCABULARY START (end of reverse search)
+;NUL_WORD ""                ; ------------------------------------------------
+    .byte WPRCBIT|1, $00    ; <NUL> ( -- )      \ EOL: count=1, word=""
+    .word $0000             ; Null link ends (FIND) search
+    jmp exit
 
 FORTH_WORD "bye"            ; ------------------------------------------------
 bye:                        ; ( -- )
@@ -168,6 +163,15 @@ bye:                        ; ( -- )
 FORTH_WORD "ok"             ; ------------------------------------------------
 ok:                         ; OK ( -- )
     jmp next                ; No-op to facilitate reentering a previous line
+
+FORTH_WORD "(ok)"           ; ------------------------------------------------
+p_ok_p:                     ; (OK) ( -- )
+    lda STATE               ; Don't print OK in compile mode
+    bne p_ok_p_done
+    cprint line_ok
+p_ok_p_done:
+    jsr CROUT
+    jmp next
 
 FORTH_WORD ".s"             ; ------------------------------------------------
 dot_s:                      ; .S (_ -- _)
@@ -188,12 +192,14 @@ dot_s_done:
 
 FORTH_WORD "lit"            ; --------------------------------------------L22-
 lit:                        ; LIT ( -- n)
-    inc_wptr IP             ; Advance IP to the literal
-    ldy #$00
+    ldy #$00                ; IP is pointing at the literal, grab it
     lda (IP),Y              ; Lo byte
     pha
     iny
     lda (IP),Y              ; Hi byte
+    pha                     ; Temporarily push HI byte to free A
+    inc_wptr IP             ; Advance IP past the literal
+    pla                     ; Pull HI byte back to A where we need it for PUSH
     jmp push
 
 FORTH_WORD "execute"        ; --------------------------------------------L75-
@@ -205,6 +211,31 @@ execute:                    ; EXECUTE (a -- )
     inx                     ; Pop PSTACK
     inx
     jmp (W)                 ; Call word pulled from PSTACK directly
+
+FORTH_WORD "branch"         ; --------------------------------------------L89-
+branch:                     ; BRANCH ( -- )
+    ldy #$00
+    lda (IP),Y              ; Push *IP[LO]
+    pha
+    iny
+    lda (IP),Y              ; IP[HI] := *IP[HI]
+    sta IP+1
+    pla                     ; Pull IP[LO]
+    sta IP
+    jmp next
+
+FORTH_WORD "0branch"        ; -------------------------------------------L107-
+z_branch:                   ; 0BRANCH ( n -- )
+    lda PSTACK,X            ; No branch when TOS[LO] is non-zero
+    bne z_branch_skip
+    lda PSTACK+1,X          ; No branch when TOS[HI] is non-zero
+    bne z_branch_skip
+    inx                     ; DROP zero sentinel from PSTACK
+    inx
+    jmp branch
+z_branch_skip:
+    inc_wptr IP             ; Step IP past the inline target
+    jmp pop
 
 FORTH_WORD "(state-exec)"   ; ------------------------------------------------
 p_state_exec_p:             ; (STATE-EXEC) ( a -- )     \ 'word
@@ -304,12 +335,11 @@ ascii_word:
 
 FORTH_WORD "emit"           ; -------------------------------------------L337-
 emit:                       ; EMIT (c -- )
-    ldy EMITBUF             ; Count is offset for new char in EMIT buffer
-    lda PSTACK,X            ; Lo byte for ASCII char
-    sta EMITBUF+1,Y
-    iny
-    sty EMITBUF
-    jmp pop
+    lda PSTACK,X            ; Lo byte to A (ignore Hi byte for a char)
+    inx                     ; Pop from stack
+    inx
+    jsr JBSOUT              ; Print the character
+    jmp next
 
 FORTH_WORD "cmove"          ; -------------------------------------------L365-
 cmove:                      ; CMOVE (a1 a2 u -- )
@@ -490,10 +520,10 @@ colon_patch:                ; ( -- ) patch create'd CFA for colon definition
 FORTH_WORD_IMM ";"          ; -------------------------------------------L853-
 semicolon:                  ; ; ( -- )
     jmp enter
-    .word sem_exit          ; compile exit into current thread
+    .word semi_exit         ; compile exit into current thread
     .word left_bracket      ; return to interpret mode
     .word exit              ; exit semicolon's own thread
-sem_exit:                   ; ( -- ) compile address of exit into thread
+semi_exit:                  ; ( -- ) compile address of exit into thread
     ldy #$00
     store_iy_w exit,DP
     inc_wptr DP
@@ -536,12 +566,17 @@ bl:                         ; BL ( -- ' ')
 FORTH_WORD "tib"            ; ------------------------------------------L1010-
 tib:                        ; tib ( -- a)
     jmp constant
-    .word TIBX
+    .word TIB
 
 FORTH_WORD "dp"             ; ------------------------------------------L1042-
 dp:                         ; DP ( -- a)
     jmp constant
     .word DP
+
+FORTH_WORD "state"          ; ------------------------------------------L1114-
+state:                      ; state ( -- a)
+    jmp constant
+    .word STATE
 
 FORTH_WORD "1+"             ; ------------------------------------------L1170-
 one_plus:                   ; 1+ (n -- n+1)
@@ -602,60 +637,84 @@ right_bracket:              ; ] ( -- )
     sta STATE
     jmp next
 
-
 FORTH_WORD ".\""            ; ------------------------------------------L1701-
 dot_q:                      ; ." x1 x2 ... " ( -- )
-    stx XSAVE               ; Save PSTACK pointer
-    ldx EMITBUF             ; X <- offset in EMIT output buffer
+    ldy TOIN                ; Y <- offset in inout buffer
+    lda TIB,Y               ; Char after ." word
+    beq dot_q_done          ; End of line <NUL>? No printing & no TOIN advance
+    iny                     ; Skip separating blank after ."
 dot_q_loop:
-    exec_word word          ; Get next word from input stream
-    ldy WORD                ; Check for end quote (length)
-    cpy #$01
-    bne dot_q_out
-    lda WORD+1              ; Check for end quote (char)
-    cmp #'"'
-    bne dot_q_out
-    jmp dot_q_done
-dot_q_out:
-    sta EMITBUF,X           ; Emit current char in current word
-    inx
-    iny                     ; Y <- next char in current word
-    cmp WORD
-    bne dot_q_out           ; Continue with next char in current word
-    lda #' '                ; Space to separate next word
-    sta EMITBUF,X
-    inx                     ; NOTE: final word will also have an ending space
-    jmp dot_q_loop          ; Finished all chars; go to next word
+    lda TIB,Y               ; Grab next char
+    beq dot_q_end           ; End of line <NUL>
+    cmp #C_DQUOTE           ; End of printed text?
+    beq dot_q_inc_end
+    jsr JBSOUT
+    iny
+    jmp dot_q_loop
+dot_q_inc_end:
+    iny                     ; Skip to the next char after quote (no print)
+dot_q_end:
+    sty TOIN                ; Record input offset at char just past text
 dot_q_done:
-    stx EMITBUF             ; Record new EMIT output buffer length
-    ldx XSAVE               ; Restore PSTACK pointer
+    jmp next
+
+FORTH_WORD "query"          ; ------------------------------------------L1788-
+query:                      ; QUERY ( -- )
+    ldy #$00
+query_loop:
+    jsr JBASIN              ; Kernal: next char of the edited screen line
+    cmp #C_RETURN           ; End of line?
+    beq query_done
+    sta TIB,Y
+    iny
+    cpy #MAXLINE            ; TODO: we probably want an error, not truncation
+    bcc query_loop
+query_done:
+    lda #$00
+    sta QTSW                ; Force C128 quote mode off
+    sta TIB,Y               ; NUL-terminate line entry
+    sta TOIN                ; Reset TIB offset
+    lda #C_CRSR_R           ; Make space before processing word(s)
+    jsr JBSOUT              ; ..as JBASIN will leave cursor on last character
+    jsr JBSOUT
     jmp next
 
 
 FORTH_WORD "word"           ; ------------------------------------------L1902-
 word:                       ; WORD (c -- a)
+    lda #$00                ; Initialize word length
+    sta WORD
     lda PSTACK,X            ; Store word separator
     sta WEND                ; Save space|other
-    ldy #$00
+    stx XSAVE
+    ldx #$00                ; X holds word length
+    ldy TOIN                ; Start at current offset into TIB (BUF)
 word_start:
-    jsr JBASIN              ; Skip any preliminary delimiters
+    lda TIB,Y               ; Skip preliminary delimiters until FIRST char
+    beq word_eol            ; First char is NUL? End of current line
     cmp WEND
-    beq word_start
-word_char:
-    cmp #C_RETURN           ; Got a char, is it the end of the line?
-    beq word_line_done
-    sta WORD+1,Y            ; Store the char, skipping the count byte
-    cmp WEND                ; Was the char our delimiter?
-    beq word_done
+    bne word_char
     iny
-    cpy #MAXWORD+1          ; Past single-word buffer? (allowing separator)
+    jmp word_start
+word_char:
+    sta WORD+1,X            ; Store the char, skipping the count byte
+    cmp WEND                ; Got a char, was it our delimiter?
+    beq word_done
+    cmp #$00                ; Was the char the end of the line (NUL)?
+    beq word_done
+    inx                     ; Include this char in word length
+    iny                     ; Advance to next character in input buffer
+    cpx #MAXWORD+1          ; Past single-word buffer? (allowing separator)
     bcs word_error
-    jsr JBASIN              ; Get next char from current input file
+    lda TIB,Y               ; Get NEXT char from current input file
     jmp word_char
-word_line_done:
-    sta WEND                ; Replace space|other with RETURN
+word_eol:
+    inx                     ; NUL word: length = 1
+    sta WORD+1              ;           chars  = ""
 word_done:
-    sty WORD                ; Count byte at beginning of word buffer
+    stx WORD                ; First byte of word buffer is word's char count
+    sty TOIN                ; Set TIB offset for the next word on this line
+    ldx XSAVE
     lda #<(WORD)            ; Replace separator with WORD pointer on PSTACK
     sta PSTACK,X
     lda #>(WORD)            ; Hi byte replaced in current PSTACK frame
@@ -773,19 +832,22 @@ create_link:
 FORTH_WORD "interpret"      ; ------------------------------------------L2269-
 interpret:                  ; INTERPRET ( -- )
     jmp enter
+interpret_loop:
     .word bl
     .word word
     .word p_find_p
     .word p_state_exec_p
-    .word p_out_p
-    .word exit
+    .word branch
+    .word interpret_loop
 
 FORTH_WORD "quit"           ; ------------------------------------------L2381-
 quit:                       ; QUIT ( -- )
                             ; TODO: 0 BLK !
     jmp enter
     .word p_reset_p
+    .word query
     .word interpret
+    .word p_ok_p
     .word quit              ; Loop back to QUIT as we just (RESET) the RSTACK!
 
 FORTH_WORD "(reset)"        ; ------------------------------------------------
@@ -794,8 +856,6 @@ p_reset_p:                  ; (RESET) ( -- )
     ldx RRESET              ; S: Reset RSTACK, but save what came before coin
     txs
     ldx XSAVE
-    lda #$00
-    sta EMITBUF             ; Reset EMIT buffer
     jmp next
 
 .byte "pad"
@@ -806,8 +866,6 @@ dot:                        ; . (n -- )
     jsr dot_sub             ; TODO: Check for empty stack!
     jmp next
 dot_sub:                    ; Subroutine called from . and .S
-    inc PNTR                ; Give space so we don't overwrite the dot
-    inc PNTR
     lda PSTACK,X            ; Load lo-byte from top pstack cell
     tay
     inx
@@ -826,27 +884,10 @@ noop:                       ; Debug word that does nothing
     jmp enter
     .word exit
 
-    FORTH_WORD "break"      ; ------------------------------------------------
+w9999:
+FORTH_WORD "break"          ; ------------------------------------------------
 break:                      ; Debug word to go to C128 monitor
     brk
-
-w9999:
-FORTH_WORD "(out)"          ; ------------------------------------------------
-p_out_p:                    ; (OUT) ( -- )
-    lda WEND                ; Get the last space|CR
-    cmp #C_RETURN           ; Done with word on this line?
-    beq p_out_p_line        ; Process line
-    jmp next                ; No, keep processing more words
-p_out_p_line:
-    inc PNTR                ; Make space
-    inc PNTR
-    lda EMITBUF             ; Check count byte for empty buffer
-    beq p_out_p_ok
-    cprint EMITBUF
-p_out_p_ok:
-    inc PNTR                ; Make space
-    cprintln line_ok
-    jmp exit                ; NOTE: this is essentially the exit for EXECUTE
 
 voc_end:
 FORTH_WORD ""               ; Next word to be defined (by user)
