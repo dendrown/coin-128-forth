@@ -95,6 +95,26 @@ def screen():
     return "\n".join(rows)
 
 
+def start(prg):
+    """Launch x128 (autostarting PRG unless empty) and wait for its monitor."""
+    cmd = X128 + (["-autostart", prg] if prg else [])
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_for_monitor()
+    return p
+
+
+def stop(p):
+    try:
+        mon(["quit"])
+    except OSError:
+        pass
+    p.terminate()
+    try:
+        p.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        p.kill()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prg", default="src/coin-128",
@@ -106,10 +126,8 @@ def main():
     ap.add_argument("lines", nargs="*", help="lines to type into FORTH")
     args = ap.parse_args()
 
-    cmd = X128 + (["-autostart", args.prg] if args.prg else [])
-    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = start(args.prg)
     try:
-        wait_for_monitor()
         time.sleep(args.boot)
         if args.mon:
             print(mon(args.mon, wait=1.0))
@@ -119,15 +137,7 @@ def main():
         if args.lines or not args.mon:
             print(screen())
     finally:
-        try:
-            mon(["quit"])
-        except OSError:
-            pass
-        p.terminate()
-        try:
-            p.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            p.kill()
+        stop(p)
 
 
 if __name__ == "__main__":
