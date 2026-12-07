@@ -29,8 +29,6 @@ WORDOFF = 2                 ; Offset to WORD in dictionary entry
 WLENMSK = $7F               ; Word length bit mask (strips precedence bit)
 WPRCBIT = $80               ; Word precedence bit to indicate IMMEDIATE word
 
-FIX_BUF = $0B00             ; FIXME: placeholder for temporarily broken words
-                            ; as we move from EMITBUF to TIB[>IN]
 
 ;-----------------------------------------------------------------------------
 ; Assembler variables

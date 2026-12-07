@@ -637,35 +637,26 @@ right_bracket:              ; ] ( -- )
     sta STATE
     jmp next
 
-
 FORTH_WORD ".\""            ; ------------------------------------------L1701-
 dot_q:                      ; ." x1 x2 ... " ( -- )
-    stx XSAVE               ; Save PSTACK pointer
-    ldx FIX_BUF             ; X <- offset in EMIT output buffer
+    ldy TOIN                ; Y <- offset in inout buffer
+    lda TIB,Y               ; Char after ." word
+    beq dot_q_done          ; End of line <NUL>? No printing & no TOIN advance
+    iny                     ; Skip separating blank after ."
 dot_q_loop:
-    exec_word word          ; Get next word from input stream
-    ldy WORD                ; Check for end quote (length)
-    cpy #$01
-    bne dot_q_out
-    lda WORD+1              ; Check for end quote (char)
-    cmp #'"'
-    bne dot_q_out
-    jmp dot_q_done
-dot_q_out:
-    sta FIX_BUF,X           ; Emit current char in current word
-    inx
-    iny                     ; Y <- next char in current word
-    cmp WORD
-    bne dot_q_out           ; Continue with next char in current word
-    lda #' '                ; Space to separate next word
-    sta FIX_BUF,X
-    inx                     ; NOTE: final word will also have an ending space
-    jmp dot_q_loop          ; Finished all chars; go to next word
+    lda TIB,Y               ; Grab next char
+    beq dot_q_end           ; End of line <NUL>
+    cmp #C_DQUOTE           ; End of printed text?
+    beq dot_q_inc_end
+    jsr JBSOUT
+    iny
+    jmp dot_q_loop
+dot_q_inc_end:
+    iny                     ; Skip to the next char after quote (no print)
+dot_q_end:
+    sty TOIN                ; Record input offset at char just past text
 dot_q_done:
-    stx FIX_BUF             ; Record new EMIT output buffer length
-    ldx XSAVE               ; Restore PSTACK pointer
     jmp next
-
 
 FORTH_WORD "query"          ; ------------------------------------------L1788-
 query:                      ; QUERY ( -- )
@@ -680,6 +671,7 @@ query_loop:
     bcc query_loop
 query_done:
     lda #$00
+    sta QTSW                ; Force C128 quote mode off
     sta TIB,Y               ; NUL-terminate line entry
     sta TOIN                ; Reset TIB offset
     lda #C_CRSR_R           ; Make space before processing word(s)
@@ -874,8 +866,6 @@ dot:                        ; . (n -- )
     jsr dot_sub             ; TODO: Check for empty stack!
     jmp next
 dot_sub:                    ; Subroutine called from . and .S
-    inc PNTR                ; Give space so we don't overwrite the dot
-    inc PNTR
     lda PSTACK,X            ; Load lo-byte from top pstack cell
     tay
     inx

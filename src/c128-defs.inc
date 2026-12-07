@@ -13,6 +13,7 @@ INPPTR      := $45      ; 46:45 Text pointer for BASIC input
 TEMPF3      := $50      ; Temporary storage for floating-point value (50..54)
 AUTINC      := $74      ; 75:74 Step value for program line auto-increment
 PNTR        := $EC      ; Current cursor column
+QTSW        := $F4      ; Quote mode flag
 
 BUF         := $0200    ; Input buffer: BASIC & monitor (0200..02A1)
 VICSCN      := $0400    ; VIC 40-col text screen
@@ -46,6 +47,7 @@ JGETIN      := $FFE4    ; Retrieves a character from current input device
 ; Screen display codes
 C_RETURN    = 13        ; Carriage return
 C_SPACE     = 32        ; Space character
+C_DQUOTE    = 34        ; Double quote character ( " )
 C_HLINE     = 64        ; Middle horizontal line
 C_VLINE     = 66        ; Middle vertical line
 
