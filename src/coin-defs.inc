@@ -145,6 +145,24 @@ load_char:
 .endmacro
 
 
+.macro cprint_i s           ; Print a counted string via indirect ZP ptr
+.local load_char
+    ldy #$00
+load_char:
+    iny                     ; Text starts at offset 1
+    lda (s),Y               ; A = next character
+    jsr JBSOUT              ; BASIC output(A)
+    cpy s                   ; Y == strlen?
+    bne load_char
+.endmacro
+
+
+.macro cprintln_i s         ; Print a counted string + CR via indirect ZP ptr
+    cprint_i s
+    jsr CROUT
+.endmacro
+
+
 .macro zprint s             ; Print a NUL-terminated string
 .local load_char
 .local zprint_done
@@ -166,12 +184,12 @@ zprint_done:
 .endmacro
 
 
-.macro ziprint s            ; Print a NUL-terminated string via zero-page ptr
+.macro zprint_i s           ; Print a NUL-terminated string via zero-page ptr
 .local load_char
 .local done
     ldy #$00
 load_char:
-    lda s,Y                 ; A = next character
+    lda (s),Y               ; A = next character
     beq done
     jsr JBSOUT              ; BASIC output(A)
     iny
@@ -180,8 +198,8 @@ done:
 .endmacro
 
 
-.macro ziprintln s          ; Print a NUL-term string + CR via zero-page ptr
-    ziprint s
+.macro zprintln_i s         ; Print a NUL-term string + CR via zero-page ptr
+    zprint_i s
     jsr CROUT
 .endmacro
 

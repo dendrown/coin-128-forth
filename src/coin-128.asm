@@ -60,15 +60,16 @@ main:
 cold:
     ; EMPTY-BUFFERS...      ; TODO: Set up for disk usage
     ; ORIG...               ; TODO: Set up memory
-    ldx #$00                ; X: Empty PSTACK
-    stx STATE               ; Start in interpret mode
     store_w w9999,VOCLINK   ; Set FORTH vocabulary linkage
     store_w voc_end,DP      ; Init user vocabulary word pointer
-    jmp abort_loop          ; TODO: COLD & ABORT should be proper words
+    jmp abort_recover       ; TODO: COLD & ABORT should be proper words
 abort:
     ; FORTH...              ; TODO: Select FORTH trunk vocabulary
     ; DEFINITIONS...        ; TODO: Set CURRENT to CONTEXT
     .word abort             ; TODO: ABORT should be a proper word
+abort_recover:
+    ldx #$00                ; X: Empty PSTACK
+    stx STATE               ; (Re)start in interpret mode
 abort_loop:
     lda #<(abort)           ; Re-queue ABORT as hacked previous "word"
     sta IP
@@ -76,6 +77,9 @@ abort_loop:
     sta IP+1
     exec_word quit
     jmp abort_loop
+abort_error:
+    zprintln_i Z
+    jmp abort_recover
 
 ;-----------------------------------------------------------------------------
 ;
@@ -134,12 +138,13 @@ next:
 ;-----------------------------------------------------------------------------
 .rodata
 
-welcome:    cstring .concat(APP_TITLE, " v", APP_VERSION)
-line_ok:    cstring " ok"
-error:      cstring "error!"
-silliness1: cstring "forth? maybe zeroth..."
-silliness2: cstring "we don't do much yet!"
+welcome:        cstring .concat(APP_TITLE, " v", APP_VERSION)
+line_ok:        cstring " ok"
+silliness1:     cstring "forth? maybe zeroth..."
+silliness2:     cstring "we don't do much yet!"
 
+error:          .asciiz "error!"
+e_underflow:    .asciiz "stack underflow!"
 
 
 ;-----------------------------------------------------------------------------
@@ -721,10 +726,8 @@ word_done:
     sta PSTACK+1,X
     jmp next                ; End of good path
 word_error:
-    inc PNTR                ; Present an error message for the user
-    inc PNTR                ; Note: We'll swallow the RSTACK in (reset),
-    cprintln error          ;       clearing any orphaned JSR calls.
-    jmp pop                 ; Remove WORD pointer from stack
+    store_w error,Z         ; Present an error message for the user
+    jmp abort_error         ; Clear stacks, force interpret mode
 
 FORTH_WORD "number"         ; ------------------------------------------L2007-
 number:                     ; NUMBER (a -- n)
@@ -784,6 +787,15 @@ number_done:
     rts
 number_buff:                ; TODO: handle >4 digit errors with BASE
     .byte $04, $00, $00, $00, $00
+
+FORTH_WORD "?stack"         ; ------------------------------------------L2248-
+q_stack:                    ; ?STACK ( -- )
+    cpx #$00                ; X=0 means empty stack
+    beq q_stack_error
+    jmp next
+q_stack_error:
+    store_w e_underflow,Z
+    jmp abort_error
 
 FORTH_WORD "create"         ; ------------------------------------------L2269-
 create:                     ; CREATE xxx ( -- )
@@ -862,9 +874,12 @@ p_reset_p:                  ; (RESET) ( -- )
 
 FORTH_WORD "."              ; ------------------------------------------L3562-
 dot:                        ; . (n -- )
-    ; TODO:                 ; TODO: Complete partial implementation...
-    jsr dot_sub             ; TODO: Check for empty stack!
-    jmp next
+    jmp enter
+    .word q_stack
+    .word dot_sub
+    .word exit
+;;; jsr dot_sub             ; TODO: Check for empty stack!
+;;; jmp next
 dot_sub:                    ; Subroutine called from . and .S
     lda PSTACK,X            ; Load lo-byte from top pstack cell
     tay
