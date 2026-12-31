@@ -401,8 +401,9 @@ r_from:                     ; >R ( -- n)
     pla                     ; Prep HI byte
     jmp push                ; Push takes LO byte from RSTACK
 
-FORTH_WORD "+"              ; ------------------------------------------------
-plus:
+FORTH_WORD "+"              ; -------------------------------------------L632-
+plus:                       ; + (n1 n2 -- sum)
+                            ; NOTE: consider check for two+ items on stack
     clc
     lda PSTACK,X            ; Lo byte of TOP
     adc PSTACK+2,X          ; Lo byte of TOP-1
@@ -412,8 +413,9 @@ plus:
     sta PSTACK+3,X
     jmp pop                 ; Result in TOP-1...drop TOP
 
-FORTH_WORD "-"              ; ------------------------------------------------
-minus:
+FORTH_WORD "-"              ; -------------------------------------------L670-
+minus:                      ; - (n1 n2 -- diff)
+                            ; NOTE: consider check for two+ items on stack
     sec
     lda PSTACK+2,X          ; Lo byte of TOP-1
     sbc PSTACK,X            ; Lo byte of TOP
