@@ -20,8 +20,18 @@ IP      := $FC;FD           ; Forth Interpreter Pointer [IP]
 XSAVE   := $FE              ; Temporary for X register
 
 TIB     := BUF              ; Initial Terminal Input Buffer
-PSTACK  := APPAREA          ; Parameter stack page
+PSTACK  := APPAREA          ; Parameter stack page, indexed by X (PSP).
 
+; Paraneter stack (PSTACK): pushes go DOWN from X=$00.
+;   X = $00                 : empty
+;   X = PSP_FULL..$FE       : valid: ($100 - PSP_FULL)/2 cells
+;   X = $02..PSP_OVER-1     : underflow (popped past empty)
+;   X = PSP_OVER..PSP_FULL-1: overflow  (pushed past full)
+PSP_OVER    := $40          ; Lowest X in the overflow band
+PSP_FULL    := $80          ; Lowest valid X (stack is full here)
+
+.assert PSP_OVER < PSP_FULL, error, "PSTACK bands overlap"
+.assert (PSP_FULL & 1) = 0, error, "PSP_FULL must be even"
 
 MAXLINE = 160               ; Maximum logical line length for screen edit
 MAXWORD = 12                ; Maximum WORD length (before separator) : TODO: 32

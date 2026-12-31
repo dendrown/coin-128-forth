@@ -144,6 +144,7 @@ silliness1:     cstring "forth? maybe zeroth..."
 silliness2:     cstring "we don't do much yet!"
 
 error:          .asciiz "error!"
+e_overflow:     .asciiz "stack overflow!"
 e_underflow:    .asciiz "stack underflow!"
 
 
@@ -790,11 +791,19 @@ number_buff:                ; TODO: handle >4 digit errors with BASE
 
 FORTH_WORD "?stack"         ; ------------------------------------------L2248-
 q_stack:                    ; ?STACK ( -- )
-    cpx #$00                ; X=0 means empty stack
-    beq q_stack_error
+    cpx #$00                ; Empty stack?
+    beq q_stack_ok
+    cpx #PSP_OVER           ; Below the overflow band?
+    bcc q_stack_under       ; ..they popped past empty
+    cpx #PSP_FULL           ; Below the lowest valid X?
+    bcc q_stack_over        ; ..they pushed past full
+q_stack_ok:
     jmp next
-q_stack_error:
+q_stack_under:
     store_w e_underflow,Z
+    jmp abort_error
+q_stack_over:
+    store_w e_overflow,Z
     jmp abort_error
 
 FORTH_WORD "create"         ; ------------------------------------------L2269-
@@ -849,6 +858,7 @@ interpret_loop:
     .word word
     .word p_find_p
     .word p_state_exec_p
+    .word q_stack           ; Ensure stack is okay
     .word branch
     .word interpret_loop
 
@@ -874,12 +884,8 @@ p_reset_p:                  ; (RESET) ( -- )
 
 FORTH_WORD "."              ; ------------------------------------------L3562-
 dot:                        ; . (n -- )
-    jmp enter
-    .word q_stack
-    .word dot_sub
-    .word exit
-;;; jsr dot_sub             ; TODO: Check for empty stack!
-;;; jmp next
+    jsr dot_sub
+    jmp next
 dot_sub:                    ; Subroutine called from . and .S
     lda PSTACK,X            ; Load lo-byte from top pstack cell
     tay
